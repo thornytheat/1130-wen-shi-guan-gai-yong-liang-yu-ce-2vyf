@@ -10,8 +10,9 @@
 | M2 根区水分 | 隔离未来观测和非目标深度 | 运行证据第 2 段 | `src/greenhouse/rootzone_history/contracts.py` `src/greenhouse/rootzone_history/analysis.py` `src/greenhouse/rootzone_history/service.py` | `tests/test_rootzone_history.py` |
 | M3 蒸腾回归 | 用时间隔离数据训练岭回归并与历史水量对照 | 运行证据第 3 段 | `src/greenhouse/evapotranspiration/contracts.py` `src/greenhouse/evapotranspiration/analysis.py` `src/greenhouse/evapotranspiration/service.py` | `tests/test_evapotranspiration.py` |
 | M4 偏差检验 | 记录残差区间，联锁缺测和工况漂移 | 运行证据第 4 段 | `src/greenhouse/moisture_band/contracts.py` `src/greenhouse/moisture_band/analysis.py` `src/greenhouse/moisture_band/service.py` | `tests/test_moisture_band.py` |
-| M5 分区拨水 | 联合班次水源、泵组和阀门开启窗口做分配 | 运行证据第 5 段 | `src/greenhouse/irrigation_quota/contracts.py` `src/greenhouse/irrigation_quota/analysis.py` `src/greenhouse/irrigation_quota/service.py` | `tests/test_irrigation_quota.py` |
-| M6 农事账目 | 以计量单和分区授权核对超额领用 | 运行证据第 6 段 | `src/greenhouse/watering_ledger/contracts.py` `src/greenhouse/watering_ledger/analysis.py` `src/greenhouse/watering_ledger/service.py` | `tests/test_watering_ledger.py` |
+| M4b 冷棚开班 | 无实灌历史新棚借同作物样本做整棚留出回放并决定放行/暂缓/人工 | 运行证据第 5 段 | `src/greenhouse/cold_start/contracts.py` `src/greenhouse/cold_start/analysis.py` `src/greenhouse/cold_start/service.py` | `tests/test_cold_start.py` `tests/test_cold_start_pipeline.py` |
+| M5 分区拨水 | 联合班次水源、泵组和阀门开启窗口做分配 | 运行证据第 6 段 | `src/greenhouse/irrigation_quota/contracts.py` `src/greenhouse/irrigation_quota/analysis.py` `src/greenhouse/irrigation_quota/service.py` | `tests/test_irrigation_quota.py` |
+| M6 农事账目 | 以计量单和分区授权核对超额领用 | 运行证据第 7 段 | `src/greenhouse/watering_ledger/contracts.py` `src/greenhouse/watering_ledger/analysis.py` `src/greenhouse/watering_ledger/service.py` | `tests/test_watering_ledger.py` |
 
 ## 陷阱登记
 
@@ -26,3 +27,7 @@
 | TRAP-43 | 无剩余有效校准集 | 空桶误报正常 | 保留空状态并停止拨水 | `src/greenhouse/moisture_band/analysis.py` | `tests/test_moisture_band.py::test_empty_validation_keeps_uncertainty_unknown` |
 | TRAP-44 | 当日光照超出历史范围 | 超自然幅度仍生成授权 | 超分布工况显式挂起 | `src/greenhouse/moisture_band/analysis.py` | `tests/test_moisture_band.py::test_shift_distance_disables_high_demand` |
 | TRAP-53 | 推断批并入超常工况 | 训练缩放被新批次改变 | 固定训练期统计量 | `src/greenhouse/evapotranspiration/analysis.py` | `tests/test_evapotranspiration.py::test_one_zone_prediction_is_independent_of_batch_population` |
+| TRAP-61 | 新棚自身记录混入借样拟合 | 整棚样本泄漏，回放被乐观偏差污染 | 留出棚整棚过滤，拟合、校准、选参均不可见 | `src/greenhouse/cold_start/analysis.py` | `tests/test_cold_start.py::test_held_out_zone_never_enters_fitting_or_tuning` |
+| TRAP-62 | 分位带允许约 `alpha` 的自然越界 | 单点超上界就一刀切暂缓，借样永远放不了行 | 按越界率容忍度判定回放是否过关 | `src/greenhouse/cold_start/analysis.py` | `tests/test_cold_start.py::test_sparse_exceedance_within_tolerance_still_releases` |
+| TRAP-63 | 回放过关但新棚光照超出借样分布 | 域外高光照新棚被同作物历史低估仍自动授权 | 光照出界即降级人工，回放超限优先于光照降级 | `src/greenhouse/cold_start/analysis.py` | `tests/test_cold_start.py::test_solar_beyond_donor_range_downgrades_even_when_replay_clean` |
+| TRAP-64 | 暂缓/降级冷棚进入额度分配 | 未核验需求产生自动配水 | 拨水仅释放“允许配水/借样放行”，其余处置水量为零 | `src/greenhouse/irrigation_quota/analysis.py` | `tests/test_cold_start_pipeline.py::test_held_and_downgraded_cold_zones_never_consume_water` |

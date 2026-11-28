@@ -16,6 +16,7 @@ docker compose up --build -d
 - 根区水分 `rootzone_history`
 - 蒸腾回归 `evapotranspiration`
 - 偏差检验 `moisture_band`
+- 冷棚开班 `cold_start`
 - 分区拨水 `irrigation_quota`
 - 农事账目 `watering_ledger`
 

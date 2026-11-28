@@ -10,6 +10,9 @@ from .evapotranspiration import service as model
 from .moisture_band import service as safety
 from .irrigation_quota import service as quota
 from .watering_ledger import service as ledger
+from .cold_start import service as coldstart
+from .cold_start.analysis import decide_cold_zones
+from .cold_start.contracts import ReplaySpec
 
 BASE = Path(__file__).resolve().parents[2]
 
@@ -59,10 +62,19 @@ def run(capacity: int | None = None) -> dict:
     trials = model.backtest(past, boundary=config["day"], days=5, penalty=penalty)
     diagnostic = valves.diagnose(accepted)
     packs=model_by_crop(past,live,config,penalty)
+    # 无实灌历史的新棚不进常规回归链路，走整棚留出的冷棚开班判断。
+    cold_spec=ReplaySpec.parse(config["cold_start"])
+    cold_decisions=decide_cold_zones(
+        live,past,spec=cold_spec,asset_limit=config["valve_max_l"]
+    )
+    cold_zones={decision.zone for decision in cold_decisions}
+    cold_rows, replay_details = coldstart.replay_summary(cold_decisions)
     measured=[]
     planning=[]
     fitted_evidence=[]
     for site in live:
+        if site.zone in cold_zones:
+            continue
         fitted,interval,reference = packs[site.crop]
         total=model.forecast(fitted,site.features())
         spans=windows_by_zone[site.zone]
@@ -77,6 +89,13 @@ def run(capacity: int | None = None) -> dict:
         measured.append(result)
         pump="北井" if int(site.zone.rsplit("-",1)[1])%2==0 else "西渠"
         planning.append(dict(result,pump=pump,crop=site.crop,per_min=config["flow_l_min"],window=config["window"]))
+    # 冷棚判断结果转拨水单：仅“借样放行”进入自动分配，挂起/降级只记录处置。
+    for decision in cold_decisions:
+        pump="北井" if int(decision.zone.rsplit("-",1)[1])%2==0 else "西渠"
+        planning.append(dict(
+            zone=decision.zone,pump=pump,crop=decision.crop,state=decision.state,
+            upper=round(decision.upper_l,1),lower=round(decision.lower_l,1),
+            urgency=round(decision.urgency,4),per_min=config["flow_l_min"],window=config["window"]))
     orders=quota.inspect(planning)
     drafted, pump_usage=quota.distribute(orders.records,dispatch_budget*100,config["pump_caps"])
     _, overflow=ledger.totals_over_pumps(drafted,config["pump_caps"])
@@ -94,7 +113,7 @@ def run(capacity: int | None = None) -> dict:
     summary=[dict(作物=name,校准样本=parts[1].support,误差下界=round(parts[1].low,2),误差上界=round(parts[1].high,2)) for name,parts in packs.items()]
     initials=[dict(棚区=span.zone,已供升=round(span.delivered,2),断档分钟=span.gap_minutes,有效片段=len(span.intervals)) for span in windows]
     return {
-        "metrics":{"已配水（升）":sum(row["amount_l"] for row in drafted),"有效棚区":len(live),"配水泵组":len(pump_usage),"待查计量单":len(evidence)-accepted_count},
+        "metrics":{"已配水（升）":sum(row["amount_l"] for row in drafted),"有效棚区":len(live),"配水泵组":len(pump_usage),"待查计量单":len(evidence)-accepted_count,"冷棚借样放行":sum(1 for item in cold_decisions if item.auto_released),"冷棚人工处置":sum(1 for item in cold_decisions if not item.auto_released)},
         "columns":{"zone":"棚区","pump":"泵组","crop":"作物","amount_l":"批准供水（升）","min_l":"保底（升）","max_l":"需水上界（升）","reason":"处置"},
         "rows":drafted, "scheduled": [line.public() for line in timetable], "followups": followups,
         "replay": [trial.public() for trial in trials], "shift_summary": shift_summary, "series":[dict(label=row["zone"],value=row["amount_l"]) for row in drafted],
@@ -102,6 +121,7 @@ def run(capacity: int | None = None) -> dict:
                   stage("根区水分",f"当天 {len(live)} 个棚区具备双探头，历史 {len(past)} 条有效聚合",quality_issues+[{"zone":row.zone,"moisture":row.moisture,"probes":row.probe_count} for row in live]),
                   stage("蒸腾回归",f"按 {len(packs)} 类作物拟合",fitted_evidence+model.summarize(trials)+sensitivity),
                   stage("偏差检验",f"校准估计与遥测缺测联锁复核 {len(measured)} 区",measured+summary),
+                  stage("冷棚开班",f"无实灌历史新棚 {len(cold_decisions)} 区，借样放行 {sum(1 for item in cold_decisions if item.auto_released)} 区",cold_rows+replay_details),
                   stage("分区拨水",f"水源总额度 {dispatch_budget*100} 升，使用 {sum(pump_usage.values())} 升",drafted + [row.public() for row in timetable] + unscheduled),
                   stage("农事账目",f"累计表和授权对账通过 {accepted_count} 张",evidence + valves.compare_pump_timing(windows, timetable) + [row.evidence() for row in handover])],
         "audit_id":ledger.ledger_fingerprint(hashes,{**config,"capacity":dispatch_budget}),

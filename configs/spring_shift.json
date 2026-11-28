@@ -52,5 +52,20 @@
     "cutoff": 21,
     "days": 4,
     "default": 1.0
+  },
+  "cold_start": {
+    "candidates": [
+      0.25,
+      1.0,
+      4.0,
+      12.0
+    ],
+    "cutoff": 21,
+    "days": 6,
+    "calibration_days": 4,
+    "alpha": 0.1,
+    "exceed_tolerance": 0.25,
+    "default_penalty": 1.0,
+    "min_donor_zones": 2
   }
 }

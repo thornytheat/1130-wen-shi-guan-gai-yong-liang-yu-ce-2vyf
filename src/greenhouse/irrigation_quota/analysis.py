@@ -7,6 +7,11 @@ def target_minimum(order):
     return min(int(order.lower),int(order.upper),order.per_min*order.window)
 
 
+def releasable(order):
+    # 常规棚由偏差检验放行；冷棚由整棚留出回放置信后借样放行。
+    return order.state in ("允许配水", "借样放行")
+
+
 def fair_share(remaining, demands):
     required = sum(demands.values())
     if not required:
@@ -25,7 +30,7 @@ def distribute(orders, shift_l, pump_caps):
         raise ValueError("PUMP_CAPACITY_RANGE")
     if len({row.zone for row in orders}) != len(orders):
         raise ValueError("ZONE_ORDER_DUPLICATED")
-    contenders = [item for item in orders if item.state == "允许配水" and item.pump in pump_caps]
+    contenders = [item for item in orders if releasable(item) and item.pump in pump_caps]
     pump_used = defaultdict(int)
     active = {item.zone: item for item in contenders}
     guaranteed = {item.zone:target_minimum(item) for item in contenders}
@@ -45,7 +50,7 @@ def distribute(orders, shift_l, pump_caps):
     evidence = []
     for item in sorted(orders,key=lambda x:x.zone):
         amount = assigned.get(item.zone,0)
-        if item.state != "允许配水":
+        if not releasable(item):
             reason = item.state
         elif item.pump not in pump_caps:
             reason = "泵位未配置"
